@@ -75,12 +75,11 @@ public class RooftopCameraPlugin extends Plugin
     private int unusableViewTicks;
     private int ticksSinceScan;
     private String calibrationNote;
-    /** A roof transition changed the camera during this lap; it is valid course evidence. */
     private boolean resizedViewport;
     private String lastMarkerRenderState;
     private volatile CameraGuidanceState guidanceSnapshot;
     private int calibrationTargetSamples = CameraSearchPlanner.INITIAL_VALID_LAPS;
-    private List<Rectangle> adjustedScreenMarkers = Collections.emptyList();
+    private SceneProjectionFrame calibrationProjection;
     private final AtomicBoolean wheelInputPending = new AtomicBoolean();
     private final AtomicBoolean cameraDragPending = new AtomicBoolean();
     private final AWTEventListener cameraInputObserver = event ->
@@ -152,7 +151,7 @@ public class RooftopCameraPlugin extends Plugin
             reachabilityTracker.reset();
             automaticCameraShiftDetector.reset();
             cameraSettleTracker.reset();
-            adjustedScreenMarkers = Collections.emptyList();
+            calibrationProjection = null;
             bootstrapLegacyProfile();
             applyBestCandidate();
             if (bestMarkerLayout != null && !bestMarkerLayout.releaseValidated)
@@ -163,17 +162,34 @@ public class RooftopCameraPlugin extends Plugin
         }
         if (course == null)
         {
+            if (config.resetCourseCalibration())
+            {
+                configManager.setConfiguration(RooftopCameraConfig.GROUP, "resetCourseCalibration", false);
+            }
             currentScore = 0;
             visibleObstacleCount = 0;
             lastMarkerRenderState = null;
             return;
         }
 
+        if (config.resetCourseCalibration())
+        {
+            configManager.setConfiguration(RooftopCameraConfig.GROUP, "resetCourseCalibration", false);
+            clearCourseCalibration();
+        }
+
         if (config.refineCamera() && !lapOptimizer.isActive())
         {
-            calibrationTargetSamples = searchHistory.totalSamples() + 2;
-            activeSearchTarget = null;
-            calibrationNote = "REFINE MODE: TWO NEW LAPS";
+            if (config.autoLearn())
+            {
+                calibrationTargetSamples = Math.max(CameraSearchPlanner.INITIAL_VALID_LAPS, searchHistory.totalSamples() + 2);
+                activeSearchTarget = null;
+                calibrationNote = "REFINE MODE: TWO NEW LAPS";
+            }
+            else
+            {
+                calibrationNote = "ENABLE LEARN BETTER LAYOUTS TO REFINE";
+            }
             configManager.setConfiguration(RooftopCameraConfig.GROUP, "refineCamera", false);
         }
 
@@ -203,10 +219,6 @@ public class RooftopCameraPlugin extends Plugin
         if (cameraSettleTracker.observe(client.getCameraYaw(), client.getCameraPitch(),
             currentCameraZoom()))
         {
-            List<Rectangle> saved = bestMarkerLayout == null ? Collections.emptyList()
-                : bestMarkerLayout.scaledTo(client.getCanvasWidth(), client.getCanvasHeight());
-            adjustedScreenMarkers = ScreenMarkerAligner.align(saved, liveSafeMarkers(),
-                client.getCanvasWidth(), client.getCanvasHeight());
             calibrationNote = null;
         }
     }
@@ -219,6 +231,7 @@ public class RooftopCameraPlugin extends Plugin
         boolean dragAdjusted = cameraDragPending.getAndSet(false);
         if (wheelAdjusted || dragAdjusted)
         {
+            cameraSettleTracker.begin(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom());
             lapOptimizer.cameraAdjusted();
         }
         if (dragAdjusted)
@@ -251,6 +264,10 @@ public class RooftopCameraPlugin extends Plugin
         {
             return;
         }
+        if (!lapViewportUnchanged())
+        {
+            return;
+        }
         lapOptimizer.observeCamera(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom());
         net.runelite.api.Point point = client.getMouseCanvasPosition();
         if (point == null || point.getX() < 0 || point.getY() < 0
@@ -266,15 +283,16 @@ public class RooftopCameraPlugin extends Plugin
     @Subscribe
     public void onMenuOptionClicked(MenuOptionClicked event)
     {
-        if (course != null && course.contains(event.getId()))
+        if (course != null && course.contains(event.getId()) && isObstacleAction(event.getMenuAction()))
         {
             int obstacleIndex = course.indexOf(event.getId());
             lastClickedObstacle = event.getId();
+            if (obstacleIndex == 0) calibrationProjection = SceneProjectionFrame.capture(client);
+            else if (lapOptimizer.isActive() && !lapViewportUnchanged()) return;
             if (obstacleIndex == 0 && bestMarkerLayout != null)
             {
                 cameraSettleTracker.begin(client.getCameraYaw(), client.getCameraPitch(),
                     currentCameraZoom());
-                adjustedScreenMarkers = Collections.emptyList();
                 calibrationNote = "CAMERA SETTLING - MARKERS PAUSED";
             }
             net.runelite.api.Point point = client.getMouseCanvasPosition();
@@ -297,6 +315,15 @@ public class RooftopCameraPlugin extends Plugin
             // Ground items such as Marks of Grace are useful actions, but not route transitions.
             lapOptimizer.pauseMouseSampling();
         }
+    }
+
+    static boolean isObstacleAction(net.runelite.api.MenuAction action)
+    {
+        return action == net.runelite.api.MenuAction.GAME_OBJECT_FIRST_OPTION
+            || action == net.runelite.api.MenuAction.GAME_OBJECT_SECOND_OPTION
+            || action == net.runelite.api.MenuAction.GAME_OBJECT_THIRD_OPTION
+            || action == net.runelite.api.MenuAction.GAME_OBJECT_FOURTH_OPTION
+            || action == net.runelite.api.MenuAction.GAME_OBJECT_FIFTH_OPTION;
     }
 
     @Subscribe public void onGameObjectSpawned(GameObjectSpawned event) { onTileObject(null, event.getGameObject()); }
@@ -333,11 +360,53 @@ public class RooftopCameraPlugin extends Plugin
         {
             return Collections.emptyList();
         }
-        // Released markers are predictive destinations: they must remain fixed
-        // for the whole lap so the player can pre-position the mouse before the
-        // next obstacle becomes clickable. Live projections are calibration
-        // evidence only and must never move the rendered route each game tick.
-        return bestMarkerLayout.scaledTo(client.getCanvasWidth(), client.getCanvasHeight());
+        if (!cameraAligned(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom(), bestTravelProfile))
+        {
+            return Collections.emptyList();
+        }
+        SceneProjectionFrame frame = SceneProjectionFrame.capture(client);
+        int next = getNextObstacleNumber() - 1;
+        if (!frame.valid() || next < 0 || next >= bestMarkerLayout.markers.size()) return Collections.emptyList();
+
+        List<Rectangle> saved = config != null && config.showFutureMarkers()
+            ? bestMarkerLayout.projectedTo(frame) : Collections.nCopies(bestMarkerLayout.markers.size(), null);
+        List<Rectangle> markers = new ArrayList<>(saved);
+        // A future position is only a preview. The active step must never point
+        // to a cached position when the current obstacle has no live clickbox.
+        markers.set(next, currentSafeMarker(next, frame));
+        return markers;
+    }
+
+    private boolean lapViewportUnchanged()
+    {
+        if (calibrationProjection == null || calibrationProjection.sameGeometry(SceneProjectionFrame.capture(client)))
+        {
+            return true;
+        }
+        lapOptimizer.cameraTargetRejected();
+        calibrationNote = "LAP SKIPPED: VIEWPORT CHANGED";
+        return false;
+    }
+
+    private void clearCourseCalibration()
+    {
+        configManager.unsetConfiguration(RooftopCameraConfig.GROUP, travelProfileKey(course));
+        configManager.unsetConfiguration(RooftopCameraConfig.GROUP, markerLayoutKey(course));
+        configManager.unsetConfiguration(RooftopCameraConfig.GROUP, searchHistoryKey(course));
+        bestTravelProfile = null;
+        bestMarkerLayout = null;
+        searchHistory = new SearchHistory();
+        activeSearchTarget = null;
+        guidanceSnapshot = null;
+        calibrationProjection = null;
+        calibrationTargetSamples = CameraSearchPlanner.INITIAL_VALID_LAPS;
+        lastClickedObstacle = -1;
+        unusableViewTicks = 0;
+        lapOptimizer.reset(course.routeSize());
+        reachabilityTracker.reset();
+        automaticCameraShiftDetector.reset();
+        cameraSettleTracker.reset();
+        calibrationNote = "COURSE RESET - START A LAP";
     }
 
     private void logMarkerRenderState()
@@ -613,6 +682,7 @@ public class RooftopCameraPlugin extends Plugin
         List<Rectangle> boxes = new ArrayList<>();
         for (Map.Entry<TileObject, Integer> entry : entries)
         {
+            if (!isOnCurrentPlane(entry.getKey())) continue;
             Shape clickbox = entry.getKey().getClickbox();
             if (clickbox != null && !clickbox.getBounds().isEmpty())
             {
@@ -622,37 +692,42 @@ public class RooftopCameraPlugin extends Plugin
         return boxes;
     }
 
-    private Map<Integer, Rectangle> liveSafeMarkers()
+    private Rectangle currentSafeMarker(int step, SceneProjectionFrame frame)
     {
-        Map<Integer, Rectangle> live = new ConcurrentHashMap<>();
+        Rectangle largest = null;
         for (Map.Entry<TileObject, Integer> entry : tracked.entrySet())
         {
-            Shape clickbox = entry.getKey().getClickbox();
-            if (clickbox == null || clickbox.getBounds().isEmpty())
+            if (entry.getValue() != step || !isOnCurrentPlane(entry.getKey())) continue;
+            Rectangle marker = safeInViewport(entry.getKey().getClickbox(), frame);
+            if (marker != null && (largest == null || marker.width * marker.height > largest.width * largest.height))
             {
-                continue;
-            }
-            Rectangle safe = ClickboxNormalizer.largestSafeRectangle(clickbox,
-                client.getCanvasWidth(), client.getCanvasHeight());
-            if (safe != null)
-            {
-                live.merge(entry.getValue(), safe,
-                    (left, right) -> left.width * left.height >= right.width * right.height ? left : right);
+                largest = marker;
             }
         }
-        return live;
+        return largest;
+    }
+
+    boolean isOnCurrentPlane(TileObject object)
+    {
+        return object.getPlane() == client.getPlane();
+    }
+
+    private static Rectangle safeInViewport(Shape shape, SceneProjectionFrame frame)
+    {
+        if (shape == null || !frame.valid() || !shape.intersects(frame.viewport())) return null;
+        java.awt.geom.Area visible = new java.awt.geom.Area(shape);
+        visible.intersect(new java.awt.geom.Area(frame.viewport()));
+        return ClickboxNormalizer.largestSafeRectangle(visible, frame.canvasWidth, frame.canvasHeight);
     }
 
     private Rectangle clickboxFor(int objectId, int mouseX, int mouseY)
     {
         List<Rectangle> candidates = new ArrayList<>();
+        SceneProjectionFrame frame = SceneProjectionFrame.capture(client);
         for (TileObject object : tracked.keySet())
         {
-            if (object.getId() != objectId) continue;
-            Shape shape = object.getClickbox();
-            if (shape == null || shape.getBounds().isEmpty()) continue;
-            Rectangle safe = ClickboxNormalizer.largestSafeRectangle(shape,
-                client.getCanvasWidth(), client.getCanvasHeight());
+            if (object.getId() != objectId || !isOnCurrentPlane(object)) continue;
+            Rectangle safe = safeInViewport(object.getClickbox(), frame);
             if (safe != null)
             {
                 candidates.add(safe);
@@ -681,7 +756,12 @@ public class RooftopCameraPlugin extends Plugin
         int yaw = measured.yaw;
         int pitch = measured.pitch;
         int zoom = measured.zoom;
-        ScreenMarkerLayout layout = new ScreenMarkerLayout(client.getCanvasWidth(), client.getCanvasHeight(), lap.markers);
+        if (calibrationProjection == null || !calibrationProjection.valid() || !lapViewportUnchanged())
+        {
+            calibrationNote = "LAP SKIPPED: VIEWPORT CHANGED";
+            return;
+        }
+        ScreenMarkerLayout layout = new ScreenMarkerLayout(calibrationProjection, lap.markers);
         if (!CameraCandidateStats.usableLayout(layout))
         {
             calibrationNote = "LAST LAP SKIPPED: TARGET TOO SMALL";
@@ -799,7 +879,8 @@ public class RooftopCameraPlugin extends Plugin
 
     private boolean requiresLiveMarkerVerification()
     {
-        return bestTravelProfile != null && (bestMarkerLayout == null || !bestMarkerLayout.releaseValidated);
+        return bestTravelProfile != null && (bestMarkerLayout == null || !bestMarkerLayout.releaseValidated
+            || bestMarkerLayout.projectionFrame == null);
     }
 
     private String travelProfileKey(RooftopCourse course)
@@ -844,7 +925,7 @@ public class RooftopCameraPlugin extends Plugin
         activeSearchTarget = null;
         cameraBounds = new CameraBounds();
         cameraSettleTracker.reset();
-        adjustedScreenMarkers = Collections.emptyList();
+        calibrationProjection = null;
         currentScore = 0;
         lastClickedObstacle = -1;
         visibleObstacleCount = 0;

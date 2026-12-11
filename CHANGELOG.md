@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Correct camera heading math for RuneLite's full-turn scale. Measure four headings before refining tilt and zoom.
+- Use the next obstacle's live, same-floor clickbox. Later hover previews are optional and respect the current viewport.
+- Add a per-course calibration reset and hide the guidance panel when the saved view is aligned.
+- Reject mixed camera and viewport measurements and keep older profiles available on disk.
+
+
 ## 0.1.3 - 2026-08-26
 
 ### Route correctness and documentation

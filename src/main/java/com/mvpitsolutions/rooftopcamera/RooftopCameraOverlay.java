@@ -29,6 +29,9 @@ final class RooftopCameraOverlay extends OverlayPanel
         {
             return null;
         }
+        CameraGuidanceState guidance = plugin.getCameraGuidanceState();
+        if (config.hideAlignedPanel() && !config.showDiagnostics()
+            && guidance != null && !guidance.calibration && guidance.isAligned()) return null;
         if (config.showDiagnostics())
         {
             panelComponent.getChildren().add(LineComponent.builder().left("Obstacles found").right(
@@ -42,7 +45,6 @@ final class RooftopCameraOverlay extends OverlayPanel
             panelComponent.getChildren().add(LineComponent.builder().left("Live visibility").right(
                 String.format("%.0f", plugin.getCurrentScore())).build());
         }
-        CameraGuidanceState guidance = plugin.getCameraGuidanceState();
         TravelProfile profile = plugin.getBestTravelProfile();
         if (guidance != null)
         {

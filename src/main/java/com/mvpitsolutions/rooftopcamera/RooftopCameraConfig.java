@@ -27,6 +27,18 @@ public interface RooftopCameraConfig extends Config
         description = "Dismiss an unmeasured camera view between laps if the next obstacle is hard to reach")
     default boolean skipCameraView() { return false; }
 
+    @ConfigItem(keyName = "resetCourseCalibration", name = "Reset current course calibration",
+        description = "Start fresh for this course and viewport mode. Other courses keep their calibration.")
+    default boolean resetCourseCalibration() { return false; }
+
+    @ConfigItem(keyName = "hideAlignedPanel", name = "Hide panel when camera is aligned",
+        description = "Show camera guidance while calibrating or adjusting to a saved view")
+    default boolean hideAlignedPanel() { return true; }
+
+    @ConfigItem(keyName = "showFutureMarkers", name = "Preview later mouse positions",
+        description = "Show amber forecasts from calibration. The next obstacle uses its current live clickbox.")
+    default boolean showFutureMarkers() { return false; }
+
     @Alpha
     @ConfigItem(keyName = "obstacleColor", name = "Obstacle color", description = "Color used for normal obstacle clickboxes")
     default Color obstacleColor() { return new Color(65, 214, 196, 90); }

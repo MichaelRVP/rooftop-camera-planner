@@ -13,7 +13,7 @@
 
 Most rooftop plugins show you **what** to click. This one also helps you find a camera position where those clicks are packed as closely together as your client, display, camera limits, and course geometry allow.
 
-It watches complete laps, measures the obstacle clickboxes that RuneLite already exposes, tests practical camera views, and saves the best verified layout for each course. When that camera is aligned, the plugin draws numbered `M` markers over the safe screen regions for the route.
+It watches complete laps, measures the obstacle clickboxes that RuneLite already exposes, tests practical camera views, and saves the best verified layout for each course. When that camera is aligned, the next obstacle gets a marker inside its current clickbox. You can turn on amber previews of later mouse positions in the plugin settings.
 
 ![Canifis calibration radar](assets/canifis-calibration.png)
 
@@ -78,7 +78,7 @@ Initial calibration uses **six valid laps**. The first lap measures your startin
 - a target exceeds the camera limits available on that client;
 - a clickbox is missing or the screen layout is not yet settled.
 
-Marks of Grace are ignored as route steps. They do not erase otherwise useful history. After calibration, **Refine camera (+2 laps)** asks for two additional evidence laps without throwing away the views already measured.
+Marks of Grace are ignored as route steps. They do not erase otherwise useful history. After calibration, **Refine camera (+2 laps)** tests two more views without clearing history. **Reset current course calibration** clears only that course in the current fixed or resizable mode. The guidance panel hides when the winning camera is aligned. Turn off **Hide panel when camera is aligned** to keep it visible.
 
 ## Reading the radar
 
