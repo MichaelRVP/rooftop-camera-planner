@@ -12,6 +12,16 @@ import static org.junit.Assert.assertTrue;
 public class CameraRadarComponentTest
 {
     @Test
+    public void compassShowsAllFourHeadingsAtDifferentPositions()
+    {
+        assertEquals(new Point(50, 30), CameraRadarComponent.headingPoint(50, 50, 20, 0));
+        assertEquals(new Point(30, 50), CameraRadarComponent.headingPoint(50, 50, 20, 4096));
+        assertEquals(new Point(50, 70), CameraRadarComponent.headingPoint(50, 50, 20, 8192));
+        assertEquals(new Point(70, 50), CameraRadarComponent.headingPoint(50, 50, 20, 12288));
+        assertEquals(new Point(50, 30), CameraRadarComponent.headingPoint(50, 50, 20, 16384));
+    }
+
+    @Test
     public void rendersAStableCompactGuidanceSurface()
     {
         CameraRadarComponent radar = new CameraRadarComponent();

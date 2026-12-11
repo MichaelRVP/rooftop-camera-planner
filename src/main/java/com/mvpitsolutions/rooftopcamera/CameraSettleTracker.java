@@ -21,7 +21,7 @@ final class CameraSettleTracker
     boolean observe(int yaw, int pitch, int zoom)
     {
         if (!pending) return false;
-        boolean stable = Math.abs(RooftopCameraPlugin.signedYawDelta(this.yaw, yaw)) <= 2
+        boolean stable = Math.abs(CameraTarget.yawDelta(this.yaw, yaw)) <= 2
             && Math.abs(this.pitch - pitch) <= 2 && Math.abs(this.zoom - zoom) <= 2;
         stableTicks = stable ? stableTicks + 1 : 0;
         this.yaw = yaw;

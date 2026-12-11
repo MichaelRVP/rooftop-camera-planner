@@ -28,9 +28,9 @@ final class AutomaticCameraShiftDetector
             return false;
         }
 
-        boolean shifted = Math.abs(RooftopCameraPlugin.signedYawDelta(baselineYaw, yaw)) > 16
-            || Math.abs(pitch - baselinePitch) > 8
-            || Math.abs(zoom - baselineZoom) > 16;
+        boolean shifted = Math.abs(CameraTarget.yawDelta(baselineYaw, yaw)) > CameraTarget.YAW_TOLERANCE
+            || Math.abs(pitch - baselinePitch) > CameraTarget.PITCH_TOLERANCE
+            || Math.abs(zoom - baselineZoom) > CameraTarget.ZOOM_TOLERANCE;
         if (shifted)
         {
             setBaseline(yaw, pitch, zoom);

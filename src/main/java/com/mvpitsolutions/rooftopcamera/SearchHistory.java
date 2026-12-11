@@ -16,7 +16,18 @@ final class SearchHistory
     CameraCandidateStats getOrCreate(int yaw, int pitch, int zoom)
     {
         CameraTarget target = new CameraTarget(yaw, pitch, zoom);
-        return candidates.computeIfAbsent(target.key(), ignored -> new CameraCandidateStats(yaw, pitch, zoom));
+        return candidates.computeIfAbsent(target.key(), ignored -> new CameraCandidateStats(target.yaw, pitch, zoom));
+    }
+
+    CameraTarget measurementTarget(int yaw, int pitch, int zoom)
+    {
+        for (CameraCandidateStats candidate : candidates.values())
+        {
+            if (!candidate.isEligible()) continue;
+            CameraTarget measured = new CameraTarget(candidate.yaw, candidate.pitch, candidate.zoom);
+            if (measured.matches(yaw, pitch, zoom)) return measured;
+        }
+        return new CameraTarget(yaw, pitch, zoom);
     }
 
     Collection<CameraCandidateStats> all() { return candidates.values(); }

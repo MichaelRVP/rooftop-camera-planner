@@ -49,7 +49,6 @@ import org.slf4j.LoggerFactory;
 public class RooftopCameraPlugin extends Plugin
 {
     private static final Logger log = LoggerFactory.getLogger(RooftopCameraPlugin.class);
-    private static final String CALIBRATION_VERSION = "camera-varc-10-v5-usable-envelope";
     @Inject private Client client;
     @Inject private OverlayManager overlayManager;
     @Inject private ConfigManager configManager;
@@ -77,7 +76,7 @@ public class RooftopCameraPlugin extends Plugin
     private int ticksSinceScan;
     private String calibrationNote;
     /** A roof transition changed the camera during this lap; it is valid course evidence. */
-    private boolean forcedCameraShiftThisLap;
+    private boolean resizedViewport;
     private String lastMarkerRenderState;
     private volatile CameraGuidanceState guidanceSnapshot;
     private int calibrationTargetSamples = CameraSearchPlanner.INITIAL_VALID_LAPS;
@@ -130,9 +129,11 @@ public class RooftopCameraPlugin extends Plugin
     public void onGameTick(GameTick event)
     {
         RooftopCourse detected = detectCourse();
-        if (detected != course)
+        if (detected != course || (detected != null && client.isResized() != resizedViewport))
         {
             course = detected;
+            resizedViewport = client.isResized();
+            guidanceSnapshot = null;
             tracked.clear();
             lastClickedObstacle = -1;
             unusableViewTicks = 0;
@@ -146,18 +147,6 @@ public class RooftopCameraPlugin extends Plugin
             activeSearchTarget = null;
             calibrationTargetSamples = CameraSearchPlanner.INITIAL_VALID_LAPS;
             calibrationNote = null;
-            if (course != null && !CALIBRATION_VERSION.equals(configManager.getConfiguration(
-                RooftopCameraConfig.GROUP, calibrationVersionKey(course))))
-            {
-                bestTravelProfile = null;
-                bestMarkerLayout = null;
-                searchHistory = new SearchHistory();
-                configManager.setConfiguration(RooftopCameraConfig.GROUP, travelProfileKey(course), "");
-                configManager.setConfiguration(RooftopCameraConfig.GROUP, markerLayoutKey(course), "");
-                configManager.setConfiguration(RooftopCameraConfig.GROUP, searchHistoryKey(course), "");
-                configManager.setConfiguration(RooftopCameraConfig.GROUP,
-                    calibrationVersionKey(course), CALIBRATION_VERSION);
-            }
             cameraBounds = CameraBounds.parse(configManager.getConfiguration(
                 RooftopCameraConfig.GROUP, cameraBoundsKey()));
             reachabilityTracker.reset();
@@ -180,12 +169,23 @@ public class RooftopCameraPlugin extends Plugin
             return;
         }
 
-        if (config.refineCamera())
+        if (config.refineCamera() && !lapOptimizer.isActive())
         {
             calibrationTargetSamples = searchHistory.totalSamples() + 2;
             activeSearchTarget = null;
             calibrationNote = "REFINE MODE: TWO NEW LAPS";
             configManager.setConfiguration(RooftopCameraConfig.GROUP, "refineCamera", false);
+        }
+
+        if (config.skipCameraView() && !lapOptimizer.isActive())
+        {
+            configManager.setConfiguration(RooftopCameraConfig.GROUP, "skipCameraView", false);
+            CameraTarget experiment = searchHistory.totalSamples() == 0 ? null : getSearchTarget();
+            if (experiment != null && !requiresLiveMarkerVerification())
+            {
+                rejectCameraTarget(experiment);
+                calibrationNote = "SUGGESTED VIEW SKIPPED";
+            }
         }
 
         logMarkerRenderState();
@@ -200,7 +200,7 @@ public class RooftopCameraPlugin extends Plugin
         visibleObstacleCount = boxes.size();
         currentScore = LayoutScorer.score(boxes, client.getViewportWidth(), client.getViewportHeight());
         rejectVisuallyUselessSearchView();
-        if (cameraSettleTracker.observe(client.getCameraYawTarget(), client.getCameraPitchTarget(),
+        if (cameraSettleTracker.observe(client.getCameraYaw(), client.getCameraPitch(),
             currentCameraZoom()))
         {
             List<Rectangle> saved = bestMarkerLayout == null ? Collections.emptyList()
@@ -230,12 +230,7 @@ public class RooftopCameraPlugin extends Plugin
             client.getCameraYawTarget(), client.getCameraPitchTarget(), currentCameraZoom(),
             wheelAdjusted || dragAdjusted, lapOptimizer.isActive()))
         {
-            // Rooftop transitions can move the camera without player input. Preserve
-            // the experiment and score the real course path instead of making the
-            // player fight the game back to a static full-lap view.
-            forcedCameraShiftThisLap = true;
-            lapOptimizer.cameraAdjusted();
-            calibrationNote = "GAME SHIFT: LAP ACCEPTED";
+            calibrationNote = "GAME MOVED CAMERA - LAP NOT SCORED";
         }
         boolean boundsChanged = course != null && reachabilityTracker.observe(observedTarget,
             client.getCameraYawTarget(), client.getCameraPitchTarget(), currentCameraZoom(), cameraBounds);
@@ -248,7 +243,7 @@ public class RooftopCameraPlugin extends Plugin
                 activeSearchTarget = null;
             }
         }
-        if (targetUnreachable && observedTarget != null)
+        if (targetUnreachable && observedTarget != null && !lapOptimizer.isActive())
         {
             rejectCameraTarget(observedTarget);
         }
@@ -256,6 +251,7 @@ public class RooftopCameraPlugin extends Plugin
         {
             return;
         }
+        lapOptimizer.observeCamera(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom());
         net.runelite.api.Point point = client.getMouseCanvasPosition();
         if (point == null || point.getX() < 0 || point.getY() < 0
             || point.getX() >= client.getCanvasWidth() || point.getY() >= client.getCanvasHeight())
@@ -263,8 +259,8 @@ public class RooftopCameraPlugin extends Plugin
             lapOptimizer.pauseMouseSampling();
             return;
         }
-        lapOptimizer.sampleMouse(point.getX(), point.getY(), client.getCameraYawTarget(),
-            client.getCameraPitchTarget(), currentCameraZoom());
+        lapOptimizer.sampleMouse(point.getX(), point.getY(), client.getCameraYaw(),
+            client.getCameraPitch(), currentCameraZoom());
     }
 
     @Subscribe
@@ -274,13 +270,9 @@ public class RooftopCameraPlugin extends Plugin
         {
             int obstacleIndex = course.indexOf(event.getId());
             lastClickedObstacle = event.getId();
-            if (obstacleIndex == 0 && !lapOptimizer.isActive())
-            {
-                forcedCameraShiftThisLap = false;
-            }
             if (obstacleIndex == 0 && bestMarkerLayout != null)
             {
-                cameraSettleTracker.begin(client.getCameraYawTarget(), client.getCameraPitchTarget(),
+                cameraSettleTracker.begin(client.getCameraYaw(), client.getCameraPitch(),
                     currentCameraZoom());
                 adjustedScreenMarkers = Collections.emptyList();
                 calibrationNote = "CAMERA SETTLING - MARKERS PAUSED";
@@ -290,11 +282,10 @@ public class RooftopCameraPlugin extends Plugin
             {
                 CameraTarget target = alignmentTarget();
                 LapOptimizer.CompletedLap lap = lapOptimizer.obstacleClicked(obstacleIndex,
-                    point.getX(), point.getY(), client.getCameraYawTarget(),
-                    client.getCameraPitchTarget(), currentCameraZoom(),
+                    point.getX(), point.getY(), client.getCameraYaw(),
+                    client.getCameraPitch(), currentCameraZoom(),
                     clickboxFor(event.getId(), point.getX(), point.getY()), calibrationCameraAccepted(
-                        target, client.getCameraYawTarget(), client.getCameraPitchTarget(), currentCameraZoom(),
-                        forcedCameraShiftThisLap));
+                        target, client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom()));
                 if (lap != null && config.autoLearn())
                 {
                     learnFrom(lap);
@@ -409,7 +400,7 @@ public class RooftopCameraPlugin extends Plugin
         TravelProfile profile, int yaw, int pitch, int zoom)
     {
         CameraGuidanceState guidance = profile == null ? null : new CameraGuidanceState(
-            signedYawDelta(yaw, profile.yaw), profile.pitch - pitch, profile.zoom - zoom, false, 0);
+            CameraTarget.yawDelta(yaw, profile.yaw), profile.pitch - pitch, profile.zoom - zoom, false, 0);
         return markersAvailable(calibrationComplete, layout, guidance);
     }
 
@@ -422,29 +413,17 @@ public class RooftopCameraPlugin extends Plugin
 
     static boolean cameraAligned(int yaw, int pitch, int zoom, TravelProfile profile)
     {
-        return profile != null
-            && Math.abs(signedYawDelta(yaw, profile.yaw)) <= 8
-            && Math.abs(pitch - profile.pitch) <= 4
-            && Math.abs(zoom - profile.zoom) <= 8;
+        return profile != null && new CameraTarget(profile.yaw, profile.pitch, profile.zoom).matches(yaw, pitch, zoom);
     }
 
     static boolean cameraAligned(int yaw, int pitch, int zoom, CameraTarget target)
     {
-        return target != null
-            && Math.abs(signedYawDelta(yaw, target.yaw)) <= 8
-            && Math.abs(pitch - target.pitch) <= 4
-            && Math.abs(zoom - target.zoom) <= 8;
+        return target != null && target.matches(yaw, pitch, zoom);
     }
     /** A first clean lap establishes the baseline instead of requiring a target that does not exist yet. */
     static boolean calibrationCameraAccepted(CameraTarget target, int yaw, int pitch, int zoom)
     {
-        return calibrationCameraAccepted(target, yaw, pitch, zoom, false);
-    }
-
-    static boolean calibrationCameraAccepted(CameraTarget target, int yaw, int pitch, int zoom,
-        boolean forcedCourseShift)
-    {
-        return forcedCourseShift || target == null || cameraAligned(yaw, pitch, zoom, target);
+        return target == null || cameraAligned(yaw, pitch, zoom, target);
     }
 
     int getTestedCameraCount() { return searchHistory.testedCount(); }
@@ -498,7 +477,7 @@ public class RooftopCameraPlugin extends Plugin
         {
             if (bestTravelProfile == null) return "Complete a lap to begin calibration";
             CameraTarget best = new CameraTarget(bestTravelProfile.yaw, bestTravelProfile.pitch, bestTravelProfile.zoom);
-            return cameraAligned(client.getCameraYawTarget(), client.getCameraPitchTarget(), currentCameraZoom(),
+            return cameraAligned(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom(),
                 bestTravelProfile) ? "Optimized camera locked - markers active" : directionsTo(best);
         }
         if (alignedTo(target))
@@ -525,21 +504,15 @@ public class RooftopCameraPlugin extends Plugin
         }
         if (target == null) return null;
         return new CameraGuidanceState(
-            signedYawDelta(client.getCameraYawTarget(), target.yaw),
-            target.pitch - client.getCameraPitchTarget(),
-            target.zoom - currentCameraZoom(), calibration, getValidCalibrationLaps(), calibrationTargetSamples);
+            CameraTarget.yawDelta(client.getCameraYaw(), target.yaw),
+            target.pitch - client.getCameraPitch(),
+            target.zoom - currentCameraZoom(), calibration, getValidCalibrationLaps(), calibrationTargetSamples,
+            client.getCameraYaw(), target.yaw, lapOptimizer.isActive());
     }
 
     private boolean alignedTo(CameraTarget target)
     {
-        if (target == null)
-        {
-            return false;
-        }
-        int yawDelta = signedYawDelta(client.getCameraYawTarget(), target.yaw);
-        int pitchDelta = target.pitch - client.getCameraPitchTarget();
-        int zoomDelta = target.zoom - currentCameraZoom();
-        return Math.abs(yawDelta) <= 8 && Math.abs(pitchDelta) <= 4 && Math.abs(zoomDelta) <= 8;
+        return cameraAligned(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom(), target);
     }
 
     private CameraTarget alignmentTarget()
@@ -558,13 +531,9 @@ public class RooftopCameraPlugin extends Plugin
 
     private String directionsTo(CameraTarget target)
     {
-        int yawDelta = signedYawDelta(client.getCameraYawTarget(), target.yaw);
-        int pitchDelta = target.pitch - client.getCameraPitchTarget();
-        int zoomDelta = target.zoom - currentCameraZoom();
-        String turn = Math.abs(yawDelta) <= 8 ? "hold yaw" : yawDelta > 0 ? "rotate right" : "rotate left";
-        String tilt = Math.abs(pitchDelta) <= 4 ? "hold pitch" : pitchDelta > 0 ? "tilt up" : "tilt down";
-        String zoom = Math.abs(zoomDelta) <= 8 ? "hold zoom" : zoomDelta > 0 ? "zoom in" : "zoom out";
-        return turn + " | " + tilt + " | " + zoom;
+        CameraGuidanceState state = new CameraGuidanceState(CameraTarget.yawDelta(client.getCameraYaw(), target.yaw),
+            target.pitch - client.getCameraPitch(), target.zoom - currentCameraZoom(), false, 0);
+        return state.turnLabel() + " | " + state.tiltLabel() + " | " + state.zoomLabel();
     }
 
     String nextExperiment()
@@ -572,11 +541,6 @@ public class RooftopCameraPlugin extends Plugin
         CameraTarget target = getSearchTarget();
         return target == null ? "Search complete"
             : "Y " + target.yaw + "  P " + target.pitch + "  Z " + target.zoom;
-    }
-
-    static int signedYawDelta(int current, int target)
-    {
-        return ((target - current + 1024) & 2047) - 1024;
     }
 
     private RooftopCourse detectCourse()
@@ -694,24 +658,7 @@ public class RooftopCameraPlugin extends Plugin
                 candidates.add(safe);
             }
         }
-        Rectangle nearest = ClickboxNormalizer.nearest(new Rectangle(mouseX, mouseY, 1, 1), candidates);
-        return nearest != null ? nearest : cursorFallbackMarker(
-            mouseX, mouseY, client.getCanvasWidth(), client.getCanvasHeight());
-    }
-
-    static Rectangle cursorFallbackMarker(int mouseX, int mouseY, int canvasWidth, int canvasHeight)
-    {
-        if (canvasWidth <= 0 || canvasHeight <= 0
-            || mouseX < 0 || mouseY < 0 || mouseX >= canvasWidth || mouseY >= canvasHeight)
-        {
-            return null;
-        }
-
-        int width = Math.min(10, canvasWidth);
-        int height = Math.min(10, canvasHeight);
-        int x = Math.max(0, Math.min(mouseX - width / 2, canvasWidth - width));
-        int y = Math.max(0, Math.min(mouseY - height / 2, canvasHeight - height));
-        return new Rectangle(x, y, width, height);
+        return ClickboxNormalizer.nearest(new Rectangle(mouseX, mouseY, 1, 1), candidates);
     }
 
     private void learnFrom(LapOptimizer.CompletedLap lap)
@@ -719,7 +666,7 @@ public class RooftopCameraPlugin extends Plugin
         boolean searchComplete = searchPlanner.isComplete(searchHistory, calibrationTargetSamples);
         CameraTarget requested = searchComplete ? alignmentTarget() : getSearchTarget();
         if (!lap.stableCamera || Double.isNaN(lap.markerTravel)
-            || !calibrationCameraAccepted(requested, lap.yaw, lap.pitch, lap.zoom, forcedCameraShiftThisLap))
+            || !calibrationCameraAccepted(requested, lap.yaw, lap.pitch, lap.zoom))
         {
             calibrationNote = !lap.stableCamera ? "LAST LAP SKIPPED: CAMERA SHIFTED"
                 : Double.isNaN(lap.markerTravel) ? "LAST LAP SKIPPED: MARKER DATA"
@@ -727,20 +674,25 @@ public class RooftopCameraPlugin extends Plugin
             log.info("Calibration lap skipped for {}: stable={}, markerTravel={}, requested={}, actual={}/{}/{}",
                 course, lap.stableCamera, lap.markerTravel,
                 requested == null ? "none" : requested.key(), lap.yaw, lap.pitch, lap.zoom);
-            if (!searchComplete && requested != null && !lap.stableCamera)
-            {
-                searchHistory.getOrCreate(requested.yaw, requested.pitch, requested.zoom).reject();
-                configManager.setConfiguration(RooftopCameraConfig.GROUP, searchHistoryKey(course),
-                    searchHistory.serialize());
-                activeSearchTarget = null;
-            }
             return;
         }
         calibrationNote = null;
-        int yaw = CameraSearchPlanner.normalizeYaw(quantize(lap.yaw, 16));
-        int pitch = quantize(lap.pitch, 8);
-        int zoom = quantize(lap.zoom, 16);
+        CameraTarget measured = searchHistory.measurementTarget(lap.yaw, lap.pitch, lap.zoom);
+        int yaw = measured.yaw;
+        int pitch = measured.pitch;
+        int zoom = measured.zoom;
         ScreenMarkerLayout layout = new ScreenMarkerLayout(client.getCanvasWidth(), client.getCanvasHeight(), lap.markers);
+        if (!CameraCandidateStats.usableLayout(layout))
+        {
+            calibrationNote = "LAST LAP SKIPPED: TARGET TOO SMALL";
+            if (!searchComplete && requested != null && searchHistory.totalSamples() > 0)
+            {
+                CameraCandidateStats attempt = searchHistory.getOrCreate(requested.yaw, requested.pitch, requested.zoom);
+                attempt.reject();
+                if (attempt.isRejected()) rejectCameraTarget(requested);
+            }
+            return;
+        }
         if (searchComplete)
         {
             if (requiresLiveMarkerVerification())
@@ -757,7 +709,6 @@ public class RooftopCameraPlugin extends Plugin
         configManager.setConfiguration(RooftopCameraConfig.GROUP, searchHistoryKey(course), searchHistory.serialize());
         applyBestCandidate();
         activeSearchTarget = null;
-        forcedCameraShiftThisLap = false;
     }
 
     private static int quantize(int value, int step)
@@ -802,18 +753,19 @@ public class RooftopCameraPlugin extends Plugin
 
     private CameraTarget currentCameraTarget()
     {
-        return canonicalCameraTarget(client.getCameraYawTarget(), client.getCameraPitchTarget(), currentCameraZoom());
+        return canonicalCameraTarget(client.getCameraYaw(), client.getCameraPitch(), currentCameraZoom());
     }
 
     static CameraTarget canonicalCameraTarget(int yaw, int pitch, int zoom)
     {
-        return new CameraTarget(CameraSearchPlanner.normalizeYaw(quantize(yaw, 16)),
+        return new CameraTarget(quantize(yaw, 16),
             quantize(pitch, 8), quantize(zoom, 16));
     }
 
     private int currentCameraZoom()
     {
-        return client.getVarcIntValue(VarClientInt.CAMERA_ZOOM_RESIZABLE_VIEWPORT);
+        return client.getVarcIntValue(client.isResized()
+            ? VarClientInt.CAMERA_ZOOM_RESIZABLE_VIEWPORT : VarClientInt.CAMERA_ZOOM_FIXED_VIEWPORT);
     }
 
     private void bootstrapLegacyProfile()
@@ -850,29 +802,29 @@ public class RooftopCameraPlugin extends Plugin
         return bestTravelProfile != null && (bestMarkerLayout == null || !bestMarkerLayout.releaseValidated);
     }
 
-    private static String travelProfileKey(RooftopCourse course)
+    private String travelProfileKey(RooftopCourse course)
     {
-        return "travelProfile." + course.name().toLowerCase();
+        return "travelProfile." + course.name().toLowerCase(java.util.Locale.ROOT) + cameraModeSuffix();
     }
 
-    private static String markerLayoutKey(RooftopCourse course)
+    private String markerLayoutKey(RooftopCourse course)
     {
-        return "markerLayout." + course.name().toLowerCase();
+        return "markerLayout." + course.name().toLowerCase(java.util.Locale.ROOT) + cameraModeSuffix();
     }
 
-    private static String searchHistoryKey(RooftopCourse course)
+    private String searchHistoryKey(RooftopCourse course)
     {
-        return "searchHistory." + course.name().toLowerCase();
+        return "searchHistory." + course.name().toLowerCase(java.util.Locale.ROOT) + cameraModeSuffix();
     }
 
-    private static String calibrationVersionKey(RooftopCourse course)
+    private String cameraModeSuffix()
     {
-        return "calibrationVersion." + course.name().toLowerCase();
+        return resizedViewport ? ".jau14.resizable" : ".jau14.fixed";
     }
 
-    private static String cameraBoundsKey()
+    private String cameraBoundsKey()
     {
-        return "cameraBounds";
+        return "cameraBounds" + cameraModeSuffix();
     }
 
     private void persistCameraBounds()
@@ -884,6 +836,7 @@ public class RooftopCameraPlugin extends Plugin
     {
         tracked.clear();
         course = null;
+        guidanceSnapshot = null;
         bestTravelProfile = null;
         bestMarkerLayout = null;
         lapOptimizer.reset(0);

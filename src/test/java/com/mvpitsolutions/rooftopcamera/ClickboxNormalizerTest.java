@@ -36,16 +36,4 @@ public class ClickboxNormalizerTest
         assertEquals(nearest, selected);
     }
 
-    @Test
-    public void cursorFallbackMarkerPreservesAValidClickWithoutAClientClickbox()
-    {
-        assertEquals(new Rectangle(95, 45, 10, 10),
-            RooftopCameraPlugin.cursorFallbackMarker(100, 50, 800, 600));
-        assertEquals(new Rectangle(0, 0, 10, 10),
-            RooftopCameraPlugin.cursorFallbackMarker(1, 2, 800, 600));
-        assertEquals(new Rectangle(790, 590, 10, 10),
-            RooftopCameraPlugin.cursorFallbackMarker(799, 599, 800, 600));
-        assertNull(RooftopCameraPlugin.cursorFallbackMarker(-1, 50, 800, 600));
-        assertNull(RooftopCameraPlugin.cursorFallbackMarker(100, 50, 0, 600));
-    }
 }

@@ -8,6 +8,9 @@ final class CameraGuidanceState
     final boolean calibration;
     final int completedLaps;
     final int targetLaps;
+    final int currentYaw;
+    final int targetYaw;
+    final boolean measuring;
 
     CameraGuidanceState(int yawDelta, int pitchDelta, int zoomDelta,
         boolean calibration, int completedLaps)
@@ -19,27 +22,48 @@ final class CameraGuidanceState
     CameraGuidanceState(int yawDelta, int pitchDelta, int zoomDelta,
         boolean calibration, int completedLaps, int targetLaps)
     {
+        this(yawDelta, pitchDelta, zoomDelta, calibration, completedLaps, targetLaps, 0, yawDelta, false);
+    }
+
+    CameraGuidanceState(int yawDelta, int pitchDelta, int zoomDelta,
+        boolean calibration, int completedLaps, int targetLaps, int currentYaw, int targetYaw, boolean measuring)
+    {
         this.yawDelta = yawDelta;
         this.pitchDelta = pitchDelta;
         this.zoomDelta = zoomDelta;
         this.calibration = calibration;
         this.completedLaps = completedLaps;
         this.targetLaps = Math.max(1, targetLaps);
+        this.currentYaw = CameraTarget.normalizeYaw(currentYaw);
+        this.targetYaw = CameraTarget.normalizeYaw(targetYaw);
+        this.measuring = measuring;
     }
 
-    boolean isYawAligned() { return Math.abs(yawDelta) <= 8; }
-    boolean isPitchAligned() { return Math.abs(pitchDelta) <= 4; }
-    boolean isZoomAligned() { return Math.abs(zoomDelta) <= 8; }
+    boolean isYawAligned() { return Math.abs(yawDelta) <= CameraTarget.YAW_TOLERANCE; }
+    boolean isPitchAligned() { return Math.abs(pitchDelta) <= CameraTarget.PITCH_TOLERANCE; }
+    boolean isZoomAligned() { return Math.abs(zoomDelta) <= CameraTarget.ZOOM_TOLERANCE; }
     boolean isAligned() { return isYawAligned() && isPitchAligned() && isZoomAligned(); }
 
     String turnLabel()
     {
-        return isYawAligned() ? "YAW SET" : yawDelta > 0 ? "TURN RIGHT" : "TURN LEFT";
+        return isYawAligned() ? "YAW SET" : yawDelta > 0 ? "TURN LEFT" : "TURN RIGHT";
+    }
+
+    String nextAdjustment()
+    {
+        if (measuring) return "HOLD CAMERA";
+        if (!isYawAligned())
+        {
+            return turnLabel() + " " + Math.max(1, CameraTarget.degrees(Math.abs(yawDelta))) + "°";
+        }
+        if (!isPitchAligned()) return tiltLabel();
+        if (!isZoomAligned()) return zoomLabel();
+        return calibration ? "START LAP" : "CAMERA ALIGNED";
     }
 
     String tiltLabel()
     {
-        return isPitchAligned() ? "PITCH SET" : pitchDelta > 0 ? "TILT UP" : "TILT DOWN";
+        return isPitchAligned() ? "PITCH SET" : pitchDelta > 0 ? "TILT MORE OVERHEAD" : "TILT TOWARD HORIZON";
     }
 
     String zoomLabel()

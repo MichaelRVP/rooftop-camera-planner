@@ -81,6 +81,7 @@ final class LapOptimizer
         {
             return;
         }
+        observeCamera(yaw, pitch, zoom);
         if (hasMouseSample)
         {
             currentTravel += Math.hypot(x - lastMouseX, y - lastMouseY);
@@ -88,6 +89,16 @@ final class LapOptimizer
         lastMouseX = x;
         lastMouseY = y;
         hasMouseSample = true;
+    }
+
+    void observeCamera(int yaw, int pitch, int zoom)
+    {
+        if (active && (Math.abs(CameraTarget.yawDelta(startYaw, yaw)) > CameraTarget.YAW_TOLERANCE
+            || Math.abs(startPitch - pitch) > CameraTarget.PITCH_TOLERANCE
+            || Math.abs(startZoom - zoom) > CameraTarget.ZOOM_TOLERANCE))
+        {
+            cameraAlignedAtCheckpoints = false;
+        }
     }
 
     void pauseMouseSampling() { hasMouseSample = false; }

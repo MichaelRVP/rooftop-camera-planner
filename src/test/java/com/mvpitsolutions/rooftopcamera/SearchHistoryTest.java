@@ -40,16 +40,16 @@ public class SearchHistoryTest
     {
         SearchHistory history = new SearchHistory();
         CameraCandidateStats first = history.getOrCreate(0, 1000, 500);
-        first.samples = 2; first.overlapTotal = 6; first.gapTotal = 200; first.centerTotal = 500; first.mouseTotal = 700;
+        first.samples = 2; first.overlapTotal = 6; first.gapTotal = 80; first.centerTotal = 500; first.mouseTotal = 700;
         CameraCandidateStats second = history.getOrCreate(16, 1000, 500);
         second.samples = 2; second.overlapTotal = 4; second.gapTotal = 100; second.centerTotal = 400; second.mouseTotal = 600;
         assertEquals(first, history.best());
-        first.samples = 4; first.overlapTotal = 6;
+        first.samples = 4; first.overlapTotal = 6; first.gapTotal = 260;
         assertEquals(second, history.best());
     }
 
     @Test
-    public void overlapAreaBreaksTiesBeforeTravel()
+    public void overlapAreaBreaksTiesWithoutMeasuredRouteGeometry()
     {
         SearchHistory history = new SearchHistory();
         CameraCandidateStats narrow = history.getOrCreate(0, 1000, 500);
@@ -62,7 +62,7 @@ public class SearchHistoryTest
     }
 
     @Test
-    public void measuredOverlapOutranksSpeculativeDistance()
+    public void shorterMeasuredRouteWinsDespiteOneMisleadingOverlap()
     {
         SearchHistory history = new SearchHistory();
         CameraCandidateStats compact = history.getOrCreate(0, 1000, 500);
@@ -77,7 +77,7 @@ public class SearchHistoryTest
             new Rectangle(0, 0, 100, 10), new Rectangle(90, 0, 10, 10),
             new Rectangle(400, 400, 10, 10), new Rectangle(0, 400, 10, 10)));
 
-        assertEquals(misleadingOverlap, history.best());
+        assertEquals(compact, history.best());
     }
 
     @Test

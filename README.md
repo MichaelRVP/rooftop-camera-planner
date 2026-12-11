@@ -63,18 +63,18 @@ The plugin tracks four related measurements:
 - **Marker gap** - unavoidable edge-to-edge distance when markers do not touch.
 - **Attainable travel** - the optimized complete loop through legal click points, including the final obstacle back to the first.
 
-Camera candidates are compared with overlap first, then overlap area, smaller gap, and finally travel. Representative layouts use attainable travel as the dominant cost so a large but badly positioned clickbox cannot win by accident.
+Camera candidates are ranked by the shortest measured route through usable clickboxes. Remaining gaps, overlap, and overlap area break ties.
 
 For implementation details and equations, see [The optimizer](docs/MATH.md).
 
 ## Calibration
 
-Initial calibration uses **six valid laps**. These are evidence laps, not simply six trips around the roof. A lap is excluded when it would teach the plugin the wrong thing, including:
+Initial calibration uses **six valid laps**. The first lap measures your starting camera. Next the planner compares quarter-turn headings at the same tilt and zoom, then tries small changes around the best usable view. It measures each heading on its own. If a suggested view hides the route, use **Skip suggested view** between laps. A lap is excluded if:
 
 - an obstacle is skipped or visited out of order;
 - the player falls from the course;
 - the camera changes during measurement;
-- the game forces a room-to-roof camera transition;
+- the game forces a substantial room-to-roof camera change;
 - a target exceeds the camera limits available on that client;
 - a clickbox is missing or the screen layout is not yet settled.
 
@@ -84,9 +84,9 @@ Marks of Grace are ignored as route steps. They do not erase otherwise useful hi
 
 | Display | Meaning |
 | --- | --- |
-| `CAMERA LOCKED` | Yaw, pitch, and zoom match the verified saved view |
-| Radar dot | Direction and scale of the yaw/pitch adjustment |
-| Zoom rail | Zoom in/out adjustment still required |
+| `CAMERA ALIGNED` | Heading, pitch, and zoom match the saved view |
+| Heading dial | White line shows where you are facing. The dot shows where to turn. |
+| Top instruction | Adjust heading first, then pitch or zoom. Hold the camera once the lap starts. |
 | `ROUTE` | Progress through the current logical obstacle sequence |
 | `CALIBRATION` | Accepted evidence laps, not raw laps attempted |
 | `BEST OBSERVED` | Best overlapping route transitions found |
@@ -120,7 +120,7 @@ Everything learned by the plugin stays in local RuneLite configuration.
 
 ## Install
 
-When approved for the RuneLite Plugin Hub:
+For the published version in the RuneLite Plugin Hub:
 
 1. Open RuneLite settings.
 2. Open **Plugin Hub**.
@@ -157,7 +157,7 @@ Open an issue with the course, RuneLite version, and a screenshot. Do not erase 
 .\gradlew.bat clean test build
 ```
 
-The project targets Java 11 and RuneLite `latest.release`. The suite covers camera guidance, reachability, forced shifts, course progression, lap scoring, screen-marker scaling and validation, search-history persistence, compound-view prediction, and the constrained route optimizer.
+The project targets Java 11 and RuneLite `latest.release`. The current camera uses a 16,384-unit turn. Older folded-heading profiles stay on disk, and the updated planner learns fresh profiles per course and viewport mode. The suite covers camera guidance, reachability, forced shifts, course progression, lap scoring, screen-marker scaling and validation, search-history persistence, compound-view prediction, and the constrained route optimizer.
 
 See [Testing and release proof](docs/TESTING.md) for the full verification map.
 

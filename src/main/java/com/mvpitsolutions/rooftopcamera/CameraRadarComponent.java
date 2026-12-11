@@ -99,11 +99,8 @@ final class CameraRadarComponent implements LayoutableRenderableEntity
 
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
         g.setColor(state.isAligned() ? AQUA : Color.WHITE);
-        String cameraStatus = state.isAligned() ? "CAMERA LOCKED"
-            : state.calibration ? "ALIGN CAMERA" : "ALIGN WINNING CAMERA";
+        String cameraStatus = state.nextAdjustment();
         if (!stableLap) cameraStatus = "CAMERA CHANGED - NEXT LAP COUNTS";
-        if (calibrationNote != null) cameraStatus = calibrationNote;
-        if (calibrationNote != null) g.setColor(GOLD);
         g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 11));
         g.setColor(MUTED);
         String lapLabel = "LAP  " + routeProgress + " / " + routeTotal;
@@ -111,14 +108,18 @@ final class CameraRadarComponent implements LayoutableRenderableEntity
         g.drawString(lapLabel, x + width - lapWidth - 14, y + 44);
 
         g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
-        if (calibrationNote != null) g.setColor(GOLD);
-        else g.setColor(state.isAligned() ? AQUA : Color.WHITE);
+        g.setColor(state.isAligned() ? AQUA : Color.WHITE);
         int statusWidth = Math.max(0, width - lapWidth - 42);
         g.drawString(ellipsize(g, cameraStatus, statusWidth), x + 14, y + 44);
 
-        drawRadar(g, x + 76, y + 104, 43);
-        drawZoom(g, x + 143, y + 67, 16, 76);
-        drawReadout(g, x + 181, y + 78);
+        if (calibrationNote != null)
+        {
+            g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 10));
+            g.setColor(GOLD);
+            g.drawString(ellipsize(g, calibrationNote, width - 28), x + 14, y + 60);
+        }
+        drawHeading(g, x + 70, y + 105, 39);
+        drawReadout(g, x + 130, y + 81);
         drawRouteProgress(g, x + 14, y + 161, width - 28);
         drawCalibrationProgress(g, x + 14, y + 191, width - 28);
         drawHistory(g, x + 14, y + 218, width - 28);
@@ -138,50 +139,44 @@ final class CameraRadarComponent implements LayoutableRenderableEntity
         return end == 0 ? suffix : text.substring(0, end).trim() + suffix;
     }
 
-    private void drawRadar(Graphics2D g, int centerX, int centerY, int radius)
+    private void drawHeading(Graphics2D g, int x, int y, int radius)
     {
         g.setStroke(new BasicStroke(1f));
         g.setColor(GRID);
-        g.drawOval(centerX - radius, centerY - radius, radius * 2, radius * 2);
-        g.drawOval(centerX - radius / 2, centerY - radius / 2, radius, radius);
-        g.drawLine(centerX - radius, centerY, centerX + radius, centerY);
-        g.drawLine(centerX, centerY - radius, centerX, centerY + radius);
+        g.drawOval(x - radius, y - radius, radius * 2, radius * 2);
+        for (int angle = 0; angle < CameraTarget.FULL_TURN; angle += CameraTarget.QUARTER_TURN)
+        {
+            Point inner = headingPoint(x, y, radius - 5, angle);
+            Point outer = headingPoint(x, y, radius, angle);
+            g.drawLine(inner.x, inner.y, outer.x, outer.y);
+        }
 
-        int targetX = centerX + scale(state.yawDelta, 512, radius - 4);
-        int targetY = centerY - scale(state.pitchDelta, 256, radius - 4);
+        Point target = headingPoint(x, y, radius - 7, state.targetYaw);
+        g.setColor(state.isYawAligned() ? AQUA : GOLD);
+        g.fillOval(target.x - 4, target.y - 4, 8, 8);
+
+        Point actual = headingPoint(x, y, radius - 13, state.currentYaw);
+        g.setColor(Color.WHITE);
         g.setStroke(new BasicStroke(2f));
-        g.setColor(state.isAligned() ? AQUA : GOLD);
-        g.drawLine(centerX, centerY, targetX, targetY);
-        g.fillOval(targetX - 5, targetY - 5, 10, 10);
-        g.setColor(AQUA);
-        g.fillOval(centerX - 3, centerY - 3, 6, 6);
-
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
-        g.setColor(MUTED);
-        g.drawString("L", centerX - radius - 9, centerY + 3);
-        g.drawString("R", centerX + radius + 4, centerY + 3);
-        g.drawString("UP", centerX - 6, centerY - radius - 5);
-        g.drawString("DN", centerX - 6, centerY + radius + 11);
+        g.drawLine(x, y, actual.x, actual.y);
+        g.fillOval(x - 3, y - 3, 6, 6);
     }
 
-    private void drawZoom(Graphics2D g, int x, int y, int width, int height)
+    static Point headingPoint(int x, int y, int radius, int yaw)
     {
-        g.setColor(TRACK);
-        g.fillRoundRect(x, y, width, height, width, width);
-        int markerY = y + (height / 2) - scale(state.zoomDelta, 512, (height / 2) - 5);
-        g.setColor(state.isZoomAligned() ? AQUA : GOLD);
-        g.fillRoundRect(x - 3, markerY - 3, width + 6, 6, 6, 6);
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
-        g.setColor(MUTED);
-        g.drawString("IN", x - 1, y - 5);
-        g.drawString("OUT", x - 3, y + height + 11);
+        // RuneLite's yaw increases counterclockwise for the direction of view.
+        double radians = CameraTarget.normalizeYaw(yaw) * (2 * Math.PI / CameraTarget.FULL_TURN);
+        return new Point(x - (int) Math.round(radius * Math.sin(radians)),
+            y - (int) Math.round(radius * Math.cos(radians)));
     }
 
     private void drawReadout(Graphics2D g, int x, int y)
     {
-        drawStatus(g, x, y, state.turnLabel(), state.isYawAligned());
-        drawStatus(g, x, y + 22, state.tiltLabel(), state.isPitchAligned());
-        drawStatus(g, x, y + 44, state.zoomLabel(), state.isZoomAligned());
+        int from = CameraTarget.degrees(state.currentYaw) % 360;
+        int to = CameraTarget.degrees(state.targetYaw) % 360;
+        drawStatus(g, x, y, "HEADING " + from + "°  →  " + to + "°", state.isYawAligned());
+        drawStatus(g, x, y + 22, state.measuring ? "HOLD PITCH" : state.tiltLabel(), state.isPitchAligned());
+        drawStatus(g, x, y + 44, state.measuring ? "HOLD ZOOM" : state.zoomLabel(), state.isZoomAligned());
     }
 
     private void drawStatus(Graphics2D g, int x, int y, String label, boolean complete)
@@ -231,7 +226,7 @@ final class CameraRadarComponent implements LayoutableRenderableEntity
     {
         g.setColor(SURFACE_EDGE);
         g.drawLine(x, y, x + width, y);
-        String[] labels = {"BEST OBSERVED", "MARKER GAP", "TESTED VIEWS", "LAST LAP"};
+        String[] labels = {"OVERLAP", "MARKER GAP", "TESTED VIEWS", "LAST LAP"};
         String[] values = {
             Double.isNaN(bestOverlap) ? "--" : String.format("%.1f / %d", bestOverlap, routeTotal),
             Double.isNaN(bestGap) ? "--" : String.format("%.0f px", bestGap),
@@ -254,12 +249,6 @@ final class CameraRadarComponent implements LayoutableRenderableEntity
     private static void drawCentered(Graphics2D g, String text, int centerX, int baseline)
     {
         g.drawString(text, centerX - g.getFontMetrics().stringWidth(text) / 2, baseline);
-    }
-
-    private static int scale(int value, int range, int output)
-    {
-        double normalized = Math.max(-1d, Math.min(1d, value / (double) range));
-        return (int) Math.round(normalized * output);
     }
 
     @Override

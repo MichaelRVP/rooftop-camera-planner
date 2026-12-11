@@ -40,7 +40,7 @@ final class CameraReachabilityTracker
             unchangedYawInputs = 0;
         }
         else if (yawInputPending && target != null
-            && Math.abs(RooftopCameraPlugin.signedYawDelta(yaw, target.yaw)) > 8
+            && Math.abs(CameraTarget.yawDelta(yaw, target.yaw)) > CameraTarget.YAW_TOLERANCE
             && ++unchangedYawInputs >= DRAGS_AT_UNREACHABLE_YAW)
         {
             targetUnreachable = true;
@@ -50,7 +50,7 @@ final class CameraReachabilityTracker
         {
             unchangedPitchInputs = 0;
         }
-        else if (pitchInputPending && target != null && Math.abs(target.pitch - pitch) > 4
+        else if (pitchInputPending && target != null && Math.abs(target.pitch - pitch) > CameraTarget.PITCH_TOLERANCE
             && ++unchangedPitchInputs >= INPUTS_AT_UNCHANGED_LIMIT)
         {
             changed |= bounds.learnPitchLimit(target.pitch, pitch);
@@ -60,7 +60,7 @@ final class CameraReachabilityTracker
         {
             unchangedZoomInputs = 0;
         }
-        else if (zoomInputPending && target != null && Math.abs(target.zoom - zoom) > 8
+        else if (zoomInputPending && target != null && Math.abs(target.zoom - zoom) > CameraTarget.ZOOM_TOLERANCE
             && ++unchangedZoomInputs >= INPUTS_AT_UNCHANGED_LIMIT)
         {
             changed |= bounds.learnZoomLimit(target.zoom, zoom);
@@ -81,7 +81,7 @@ final class CameraReachabilityTracker
         {
             return;
         }
-        if (Math.abs(RooftopCameraPlugin.signedYawDelta(yaw, target.yaw)) > 8)
+        if (Math.abs(CameraTarget.yawDelta(yaw, target.yaw)) > CameraTarget.YAW_TOLERANCE)
         {
             yawInputPending = true;
         }
@@ -89,8 +89,8 @@ final class CameraReachabilityTracker
         {
             unchangedYawInputs = 0;
         }
-        if (Math.abs(RooftopCameraPlugin.signedYawDelta(yaw, target.yaw)) > 8
-            || Math.abs(target.pitch - lastPitch) <= 4)
+        if (Math.abs(CameraTarget.yawDelta(yaw, target.yaw)) > CameraTarget.YAW_TOLERANCE
+            || Math.abs(target.pitch - lastPitch) <= CameraTarget.PITCH_TOLERANCE)
         {
             unchangedPitchInputs = 0;
             return;
@@ -107,7 +107,7 @@ final class CameraReachabilityTracker
 
     synchronized void zoomInput(int wheelRotation)
     {
-        if (target == null || Math.abs(target.zoom - lastZoom) <= 8)
+        if (target == null || Math.abs(target.zoom - lastZoom) <= CameraTarget.ZOOM_TOLERANCE)
         {
             unchangedZoomInputs = 0;
             return;

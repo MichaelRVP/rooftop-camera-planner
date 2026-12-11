@@ -47,19 +47,9 @@ The final point connects back to the first. `AttainableRouteOptimizer` uses an A
 
 ## 4. Candidate comparison
 
-Each `(yaw, pitch, zoom)` candidate accumulates accepted lap evidence. Candidate comparison is lexicographic:
+Each candidate accumulates observations from valid laps. Ranking starts with attainable travel through measured clickboxes. Smaller mean gaps, more overlap, larger shared overlap area, and shorter center routes break ties. Observed mouse motion is diagnostic only.
 
-1. more overlapping transitions;
-2. more overlap area;
-3. less marker gap;
-4. less attainable travel;
-5. less center travel.
-
-For choosing a representative layout inside one candidate, attainable travel is the dominant cost, followed by overlap count and overlap area.
-
-## 5. Search strategy
-
-The initial search uses three widely separated yaw anchors, then tests reachable pitch and zoom variations. The bounds tracker learns where movement stops on the current client. Unreachable candidates are rejected rather than repeatedly requested.
+The camera API uses a 16,384-unit turn. Direction differences use the shortest arc on that circle. The planner starts at the player's measured heading and compares the other three quarter turns at the same tilt and zoom. It then probes nearby changes around the best usable measured view. Learned pitch and zoom limits constrain the suggestions.
 
 `CompoundViewPredictor` can combine measured single-axis effects into a proposed multi-axis candidate. A prediction is only considered when it is new and estimates at least a one-percent attainable-travel improvement. It still requires a real lap before becoming trusted evidence.
 

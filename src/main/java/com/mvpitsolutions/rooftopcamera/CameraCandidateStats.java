@@ -54,19 +54,16 @@ final class CameraCandidateStats
     boolean isBetterThan(CameraCandidateStats other)
     {
         if (other == null) return true;
+        double thisTravel = representativeAttainableTravel();
+        double otherTravel = other.representativeAttainableTravel();
+        int travel = Double.compare(thisTravel, otherTravel);
+        if (travel != 0) return travel < 0;
+        int gap = Double.compare(averageGap(), other.averageGap());
+        if (gap != 0) return gap < 0;
         int overlap = Double.compare(averageOverlap(), other.averageOverlap());
         if (overlap != 0) return overlap > 0;
         int overlapArea = Double.compare(averageOverlapArea(), other.averageOverlapArea());
         if (overlapArea != 0) return overlapArea > 0;
-        int gap = Double.compare(averageGap(), other.averageGap());
-        if (gap != 0) return gap < 0;
-        double thisAttainable = representativeAttainableTravel();
-        double otherAttainable = other.representativeAttainableTravel();
-        int attainable = Double.compare(thisAttainable, otherAttainable);
-        if (attainable != 0 && (Double.isFinite(thisAttainable) || Double.isFinite(otherAttainable)))
-        {
-            return attainable < 0;
-        }
         int center = Double.compare(averageCenter(), other.averageCenter());
         if (center != 0) return center < 0;
         return false;
@@ -86,10 +83,14 @@ final class CameraCandidateStats
 
     boolean isOperational()
     {
-        if (representativeLayout == null || !representativeLayout.verifiedInnerRectangles
-            || !representativeLayout.releaseValidated
-            || representativeLayout.markers.isEmpty()) return false;
-        for (java.awt.Rectangle marker : representativeLayout.markers)
+        return usableLayout(representativeLayout);
+    }
+
+    static boolean usableLayout(ScreenMarkerLayout layout)
+    {
+        if (layout == null || !layout.verifiedInnerRectangles
+            || !layout.releaseValidated || layout.markers.isEmpty()) return false;
+        for (java.awt.Rectangle marker : layout.markers)
         {
             if (marker == null || marker.width < 8 || marker.height < 8) return false;
         }

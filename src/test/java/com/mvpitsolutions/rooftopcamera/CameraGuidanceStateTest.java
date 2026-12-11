@@ -12,10 +12,22 @@ public class CameraGuidanceStateTest
     public void reportsAllRequiredCameraMovements()
     {
         CameraGuidanceState state = new CameraGuidanceState(200, -40, 100, true, 2);
-        assertEquals("TURN RIGHT", state.turnLabel());
-        assertEquals("TILT DOWN", state.tiltLabel());
+        assertEquals("TURN LEFT", state.turnLabel());
+        assertEquals("TILT TOWARD HORIZON", state.tiltLabel());
         assertEquals("ZOOM IN", state.zoomLabel());
         assertFalse(state.isAligned());
+    }
+
+    @Test
+    public void givesOneInstructionThenHoldsDuringMeasurement()
+    {
+        assertEquals("TURN LEFT 90°",
+            new CameraGuidanceState(4096, -60, 100, true, 1).nextAdjustment());
+        assertEquals("TILT TOWARD HORIZON",
+            new CameraGuidanceState(0, -60, 100, true, 1).nextAdjustment());
+        assertEquals("ZOOM IN", new CameraGuidanceState(0, 0, 100, true, 1).nextAdjustment());
+        assertEquals("HOLD CAMERA",
+            new CameraGuidanceState(4096, -60, 100, true, 1, 6, 0, 4096, true).nextAdjustment());
     }
 
     @Test
