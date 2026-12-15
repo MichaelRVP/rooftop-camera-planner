@@ -31,6 +31,10 @@ public interface RooftopCameraConfig extends Config
         description = "Start fresh for this course and viewport mode. Other courses keep their calibration.")
     default boolean resetCourseCalibration() { return false; }
 
+    @ConfigItem(keyName = "hideGuidancePanel", name = "Hide guidance panel",
+        description = "Hide the camera radar and diagnostics at all times. Obstacle markers and calibration remain active.")
+    default boolean hideGuidancePanel() { return false; }
+
     @ConfigItem(keyName = "hideAlignedPanel", name = "Hide panel when camera is aligned",
         description = "Show camera guidance while calibrating or adjusting to a saved view")
     default boolean hideAlignedPanel() { return true; }

@@ -119,6 +119,34 @@ public class CalibratedMarkerRenderTest
         assertFalse(RooftopCameraPlugin.isObstacleAction(net.runelite.api.MenuAction.WALK));
     }
 
+    @Test public void panelTogglePreservesLiveObstacleMarker() throws Exception
+    {
+        Fixture f = new Fixture();
+        f.obstacle(0, new Rectangle(400, 150, 32, 32));
+        f.settings.put("nextColor", Color.MAGENTA);
+        f.settings.put("obstacleColor", Color.GRAY);
+        RooftopCameraConfig config = proxy(RooftopCameraConfig.class, f.settings);
+        RooftopCameraOverlay panel = new RooftopCameraOverlay(f.plugin, config);
+        RooftopSceneOverlay scene = new RooftopSceneOverlay(f.plugin, config);
+        BufferedImage image = new BufferedImage(800, 600, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        try
+        {
+            f.settings.put("hideGuidancePanel", true);
+            f.settings.put("showDiagnostics", true);
+            assertNull(panel.render(graphics));
+            scene.render(graphics);
+            assertNotEquals(0, image.getRGB(405, 155) >>> 24);
+            f.settings.put("hideGuidancePanel", false);
+            f.settings.put("showDiagnostics", false);
+            assertNotNull(panel.render(graphics));
+        }
+        finally
+        {
+            graphics.dispose();
+        }
+    }
+
     @Test public void renderedMarkerPixelsFollowActualHoverRegion() throws Exception
     {
         Fixture f=new Fixture();f.obstacle(0,new Rectangle(400,150,32,32));

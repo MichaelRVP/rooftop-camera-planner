@@ -24,6 +24,10 @@ final class RooftopCameraOverlay extends OverlayPanel
     @Override
     public Dimension render(Graphics2D graphics)
     {
+        if (config.hideGuidancePanel())
+        {
+            return null;
+        }
         RooftopCourse course = plugin.getCourse();
         if (course == null)
         {
