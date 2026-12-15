@@ -78,7 +78,7 @@ Initial calibration uses **six valid laps**. The first lap measures your startin
 - a target exceeds the camera limits available on that client;
 - a clickbox is missing or the screen layout is not yet settled.
 
-Marks of Grace are ignored as route steps. They do not erase otherwise useful history. After calibration, **Refine camera (+2 laps)** tests two more views without clearing history. **Reset current course calibration** clears only that course in the current fixed or resizable mode. The guidance panel hides when the winning camera is aligned. Turn off **Hide panel when camera is aligned** to keep it visible.
+Marks of Grace are ignored as route steps. They do not erase otherwise useful history. After calibration, **Refine camera (+2 laps)** tests two more views without clearing history. **Reset current course calibration** clears only that course in the current fixed or resizable mode. The guidance panel hides when the winning camera is aligned. Turn off **Hide panel when camera is aligned** to keep it visible. Enable **Hide guidance panel** to hide the entire panel, including diagnostics, even while adjusting the camera. Calibration and obstacle markers stay active.
 
 ## Reading the radar
 
